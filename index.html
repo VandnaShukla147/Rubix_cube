@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rubik's Cube Solver</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f0f0f0;
+        }
+        .container {
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        .controls {
+            margin: 20px 0;
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        button {
+            padding: 10px 20px;
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .cube-display {
+            margin: 20px 0;
+            display: flex;
+            justify-content: center;
+        }
+        .solution-steps {
+            max-height: 400px;
+            overflow-y: auto;
+            border: 1px solid #ddd;
+            padding: 10px;
+            margin: 20px 0;
+            background: #f9f9f9;
+        }
+        .step {
+            margin: 10px 0;
+            padding: 10px;
+            border: 1px solid #eee;
+            border-radius: 5px;
+            background: white;
+        }
+        .step-header {
+            font-weight: bold;
+            color: #007bff;
+            margin-bottom: 10px;
+        }
+        .manual-controls {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 5px;
+            max-width: 300px;
+            margin: 10px 0;
+        }
+        .manual-controls button {
+            padding: 5px 10px;
+            font-size: 12px;
+        }
+        .status {
+            margin: 10px 0;
+            padding: 10px;
+            border-radius: 5px;
+            font-weight: bold;
+        }
+        .status.solved {
+            background: #d4edda;
+            color: #155724;
+        }
+        .status.unsolved {
+            background: #f8d7da;
+            color: #721c24;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Rubik's Cube Solver</h1>
+        
+        <div class="controls">
+            <button onclick="generateScrambledCube()">Generate New Scrambled Cube</button>
+            <button onclick="solveCube()" id="solveBtn">Solve Cube</button>
+            <button onclick="resetToSolved()">Reset to Solved</button>
+        </div>
+
+        <div class="status" id="status">Ready</div>
+
+        <div class="cube-display" id="cubeDisplay"></div>
+
+        <h3>Manual Controls (Face Rotations)</h3>
+        <div class="manual-controls">
+            <button onclick="manualRotate('F')">F</button>
+            <button onclick="manualRotate('U')">U</button>
+            <button onclick="manualRotate('R')">R</button>
+            <button onclick="manualRotate('F\'')">F'</button>
+            <button onclick="manualRotate('U\'')">U'</button>
+            <button onclick="manualRotate('R\'')">R'</button>
+            <button onclick="manualRotate('B')">B</button>
+            <button onclick="manualRotate('D')">D</button>
+            <button onclick="manualRotate('L')">L</button>
+            <button onclick="manualRotate('B\'')">B'</button>
+            <button onclick="manualRotate('D\'')">D'</button>
+            <button onclick="manualRotate('L\'')">L'</button>
+        </div>
+
+        <div class="solution-steps" id="solutionSteps"></div>
+    </div>
+
+    <script>
+        // Rubik's Cube class with object-oriented design
+        class RubiksCube {
+            constructor() {
+                // Initialize a solved cube
+                // Each face has 9 squares (3x3)
+                // Faces: Front, Back, Right, Left, Up, Down
+                this.faces = {
+                    F: Array(9).fill('r'), // Front - Red
+                    B: Array(9).fill('o'), // Back - Orange  
+                    R: Array(9).fill('g'), // Right - Green
+                    L: Array(9).fill('b'), // Left - Blue
+                    U: Array(9).fill('w'), // Up - White
+                    D: Array(9).fill('y')  // Down - Yellow
+                };
+            }
+
+            // Create a copy of the current cube state
+            clone() {
+                const newCube = new RubiksCube();
+                for (let face in this.faces) {
+                    newCube.faces[face] = [...this.faces[face]];
+                }
+                return newCube;
+            }
+
+            // Check if cube is solved
+            isSolved() {
+                for (let face in this.faces) {
+                    const faceColors = this.faces[face];
+                    const firstColor = faceColors[0];
+                    if (!faceColors.every(color => color === firstColor)) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+
+            // Rotate a face 90 degrees clockwise
+            rotateFace(face) {
+                const f = this.faces[face];
+                const temp = [...f];
+                // Rotate the face itself (3x3 matrix rotation)
+                f[0] = temp[6]; f[1] = temp[3]; f[2] = temp[0];
+                f[3] = temp[7]; f[4] = temp[4]; f[5] = temp[1];
+                f[6] = temp[8]; f[7] = temp[5]; f[8] = temp[2];
+            }
+
+            // Execute a move (F, F', U, U', etc.)
+            move(notation) {
+                const face = notation[0];
+                const clockwise = notation.length === 1 || notation[1] !== "'";
+                const double = notation.includes('2');
+
+                if (double) {
+                    this.executeMove(face, true);
+                    this.executeMove(face, true);
+                } else if (clockwise) {
+                    this.executeMove(face, true);
+                } else {
+                    this.executeMove(face, false);
+                }
+            }
+
+            executeMove(face, clockwise) {
+                if (!clockwise) {
+                    // Counter-clockwise is 3 clockwise rotations
+                    this.executeMove(face, true);
+                    this.executeMove(face, true);
+                    this.executeMove(face, true);
+                    return;
+                }
+
+                // Rotate the face itself
+                this.rotateFace(face);
+
+                // Move adjacent edge pieces
+                switch (face) {
+                    case 'F':
+                        this.cycleEdges([
+                            [this.faces.U, [6, 7, 8]],
+                            [this.faces.R, [0, 3, 6]], 
+                            [this.faces.D, [2, 1, 0]],
+                            [this.faces.L, [8, 5, 2]]
+                        ]);
+                        break;
+                    case 'B':
+                        this.cycleEdges([
+                            [this.faces.U, [2, 1, 0]],
+                            [this.faces.L, [6, 3, 0]],
+                            [this.faces.D, [6, 7, 8]],
+                            [this.faces.R, [2, 5, 8]]
+                        ]);
+                        break;
+                    case 'R':
+                        this.cycleEdges([
+                            [this.faces.U, [2, 5, 8]],
+                            [this.faces.B, [0, 3, 6]],
+                            [this.faces.D, [2, 5, 8]],
+                            [this.faces.F, [2, 5, 8]]
+                        ]);
+                        break;
+                    case 'L':
+                        this.cycleEdges([
+                            [this.faces.U, [0, 3, 6]],
+                            [this.faces.F, [0, 3, 6]],
+                            [this.faces.D, [0, 3, 6]],
+                            [this.faces.B, [8, 5, 2]]
+                        ]);
+                        break;
+                    case 'U':
+                        this.cycleEdges([
+                            [this.faces.F, [0, 1, 2]],
+                            [this.faces.L, [0, 1, 2]],
+                            [this.faces.B, [0, 1, 2]],
+                            [this.faces.R, [0, 1, 2]]
+                        ]);
+                        break;
+                    case 'D':
+                        this.cycleEdges([
+                            [this.faces.F, [6, 7, 8]],
+                            [this.faces.R, [6, 7, 8]],
+                            [this.faces.B, [6, 7, 8]],
+                            [this.faces.L, [6, 7, 8]]
+                        ]);
+                        break;
+                }
+            }
+
+            cycleEdges(edges) {
+                const temp = [];
+                for (let i = 0; i < edges[0][1].length; i++) {
+                    temp.push(edges[0][0][edges[0][1][i]]);
+                }
+                
+                for (let e = 0; e < edges.length - 1; e++) {
+                    for (let i = 0; i < edges[e][1].length; i++) {
+                        edges[e][0][edges[e][1][i]] = edges[e + 1][0][edges[e + 1][1][i]];
+                    }
+                }
+                
+                for (let i = 0; i < edges[edges.length - 1][1].length; i++) {
+                    edges[edges.length - 1][0][edges[edges.length - 1][1][i]] = temp[i];
+                }
+            }
+
+            // Convert to string format for visualization
+            toString() {
+                // Order: F, R, B, L, U, D (front, right, back, left, up, down)
+                return this.faces.F.join('') + this.faces.R.join('') + 
+                       this.faces.B.join('') + this.faces.L.join('') + 
+                       this.faces.U.join('') + this.faces.D.join('');
+            }
+
+            // Scramble the cube with random moves
+            scramble(numMoves = 25) {
+                const moves = ['F', 'F\'', 'B', 'B\'', 'R', 'R\'', 'L', 'L\'', 'U', 'U\'', 'D', 'D\''];
+                for (let i = 0; i < numMoves; i++) {
+                    const randomMove = moves[Math.floor(Math.random() * moves.length)];
+                    this.move(randomMove);
+                }
+            }
+        }
+
+        // Simple layer-by-layer solving algorithm
+        class CubeSolver {
+            constructor(cube) {
+                this.cube = cube;
+                this.moves = [];
+            }
+
+            solve() {
+                this.moves = [];
+                let maxMoves = 1000; // Safety limit
+                let moveCount = 0;
+
+                while (!this.cube.isSolved() && moveCount < maxMoves) {
+                    // Step 1: Solve white cross (bottom layer edges)
+                    this.solveWhiteCross();
+                    
+                    // Step 2: Solve white corners (complete bottom layer)
+                    this.solveWhiteCorners();
+                    
+                    // Step 3: Solve middle layer edges
+                    this.solveMiddleLayer();
+                    
+                    // Step 4: Solve yellow cross (top layer edges)
+                    this.solveYellowCross();
+                    
+                    // Step 5: Orient yellow corners
+                    this.orientYellowCorners();
+                    
+                    // Step 6: Permute yellow corners (final step)
+                    this.permuteYellowCorners();
+                    
+                    moveCount++;
+                    
+                    // If still not solved after basic algorithm, try some common algorithms
+                    if (!this.cube.isSolved()) {
+                        this.applyAlgorithm(['R', 'U', 'R\'', 'U\'']);
+                    }
+                }
+
+                return this.moves;
+            }
+
+            applyAlgorithm(algorithm) {
+                for (let move of algorithm) {
+                    this.executeMove(move);
+                }
+            }
+
+            executeMove(move) {
+                this.cube.move(move);
+                this.moves.push(move);
+            }
+
+            solveWhiteCross() {
+                // Simplified white cross solving
+                for (let i = 0; i < 20; i++) {
+                    if (this.isWhiteCrossSolved()) break;
+                    
+                    // Try different sequences to get white edges to bottom
+                    this.applyAlgorithm(['F', 'R', 'U\'', 'R\'', 'F\'']);
+                    if (this.isWhiteCrossSolved()) break;
+                    
+                    this.applyAlgorithm(['R', 'U', 'R\'']);
+                    if (this.isWhiteCrossSolved()) break;
+                    
+                    this.executeMove('U');
+                }
+            }
+
+            isWhiteCrossSolved() {
+                const down = this.cube.faces.D;
+                return down[1] === 'w' && down[3] === 'w' && down[5] === 'w' && down[7] === 'w';
+            }
+
+            solveWhiteCorners() {
+                for (let i = 0; i < 20; i++) {
+                    if (this.isBottomLayerSolved()) break;
+                    this.applyAlgorithm(['R', 'U', 'R\'', 'U\'']);
+                    this.executeMove('U');
+                }
+            }
+
+            isBottomLayerSolved() {
+                const down = this.cube.faces.D;
+                return down.every(color => color === 'w');
+            }
+
+            solveMiddleLayer() {
+                for (let i = 0; i < 30; i++) {
+                    this.applyAlgorithm(['U', 'R', 'U\'', 'R\'', 'U\'', 'F\'', 'U', 'F']);
+                    this.executeMove('U');
+                }
+            }
+
+            solveYellowCross() {
+                // Apply yellow cross algorithm multiple times
+                for (let i = 0; i < 10; i++) {
+                    if (this.isYellowCrossSolved()) break;
+                    this.applyAlgorithm(['F', 'R', 'U', 'R\'', 'U\'', 'F\'']);
+                    this.executeMove('U');
+                }
+            }
+
+            isYellowCrossSolved() {
+                const up = this.cube.faces.U;
+                return up[1] === 'y' && up[3] === 'y' && up[5] === 'y' && up[7] === 'y';
+            }
+
+            orientYellowCorners() {
+                for (let i = 0; i < 20; i++) {
+                    this.applyAlgorithm(['R', 'U', 'R\'', 'U', 'R', 'U', 'U', 'R\'']);
+                    this.executeMove('U');
+                }
+            }
+
+            permuteYellowCorners() {
+                for (let i = 0; i < 30; i++) {
+                    if (this.cube.isSolved()) break;
+                    this.applyAlgorithm(['R\'', 'F', 'R\'', 'B', 'B', 'R', 'F\'', 'R\'', 'B', 'B', 'R', 'R']);
+                    this.executeMove('U');
+                }
+            }
+        }
+
+        // Cube visualization function
+        function getCubeSvg(cubeString) {
+            const size = 30;
+            const gap = 2;
+            const colors = {
+                'r': '#ff0000', 'g': '#00ff00', 'b': '#0000ff',
+                'y': '#ffff00', 'o': '#ff8800', 'w': '#ffffff'
+            };
+
+            let svg = `<svg width="400" height="300" xmlns="http://www.w3.org/2000/svg">`;
+            
+            // Draw the cube faces in net format
+            const faces = [
+                { name: 'U', x: 3, y: 0, start: 36 }, // Up
+                { name: 'L', x: 0, y: 3, start: 27 }, // Left  
+                { name: 'F', x: 3, y: 3, start: 0 },  // Front
+                { name: 'R', x: 6, y: 3, start: 9 },  // Right
+                { name: 'B', x: 9, y: 3, start: 18 }, // Back
+                { name: 'D', x: 3, y: 6, start: 45 }  // Down
+            ];
+
+            faces.forEach(face => {
+                for (let i = 0; i < 9; i++) {
+                    const row = Math.floor(i / 3);
+                    const col = i % 3;
+                    const x = (face.x + col) * (size + gap);
+                    const y = (face.y + row) * (size + gap);
+                    const color = colors[cubeString[face.start + i]] || '#cccccc';
+                    
+                    svg += `<rect x="${x}" y="${y}" width="${size}" height="${size}" 
+                           fill="${color}" stroke="#333" stroke-width="1"/>`;
+                }
+                
+                // Add face labels
+                svg += `<text x="${(face.x + 1.5) * (size + gap)}" y="${(face.y + 1.5) * (size + gap) + 5}" 
+                       text-anchor="middle" font-family="Arial" font-size="12" fill="#333">${face.name}</text>`;
+            });
+
+            svg += `</svg>`;
+            return svg;
+        }
+
+        // Global variables
+        let currentCube = new RubiksCube();
+
+        // Update display
+        function updateDisplay() {
+            const display = document.getElementById('cubeDisplay');
+            display.innerHTML = getCubeSvg(currentCube.toString());
+            
+            const status = document.getElementById('status');
+            if (currentCube.isSolved()) {
+                status.textContent = 'Cube is solved!';
+                status.className = 'status solved';
+            } else {
+                status.textContent = 'Cube is scrambled';
+                status.className = 'status unsolved';
+            }
+        }
+
+        // Generate a scrambled cube
+        function generateScrambledCube() {
+            currentCube = new RubiksCube();
+            currentCube.scramble(20);
+            updateDisplay();
+            document.getElementById('solutionSteps').innerHTML = '';
+        }
+
+        // Manual rotation
+        function manualRotate(move) {
+            currentCube.move(move);
+            updateDisplay();
+        }
+
+        // Reset to solved state
+        function resetToSolved() {
+            currentCube = new RubiksCube();
+            updateDisplay();
+            document.getElementById('solutionSteps').innerHTML = '';
+        }
+
+        // Solve the cube
+        function solveCube() {
+            if (currentCube.isSolved()) {
+                alert('Cube is already solved!');
+                return;
+            }
+
+            const solveBtn = document.getElementById('solveBtn');
+            solveBtn.disabled = true;
+            solveBtn.textContent = 'Solving...';
+
+            // Create a copy of the cube to solve
+            const cubeCopy = currentCube.clone();
+            const solver = new CubeSolver(cubeCopy);
+            
+            setTimeout(() => {
+                const solution = solver.solve();
+                displaySolution(solution);
+                solveBtn.disabled = false;
+                solveBtn.textContent = 'Solve Cube';
+            }, 100);
+        }
+
+        // Display solution steps
+        function displaySolution(moves) {
+            const stepsContainer = document.getElementById('solutionSteps');
+            stepsContainer.innerHTML = '<h3>Solution Steps:</h3>';
+            
+            if (moves.length === 0) {
+                stepsContainer.innerHTML += '<p>Cube is already solved!</p>';
+                return;
+            }
+
+            // Apply moves step by step and show cube state
+            const tempCube = currentCube.clone();
+            
+            stepsContainer.innerHTML += `<div class="step">
+                <div class="step-header">Initial State</div>
+                ${getCubeSvg(tempCube.toString())}
+            </div>`;
+
+            for (let i = 0; i < moves.length; i++) {
+                tempCube.move(moves[i]);
+                stepsContainer.innerHTML += `<div class="step">
+                    <div class="step-header">Step ${i + 1}: ${moves[i]}</div>
+                    ${getCubeSvg(tempCube.toString())}
+                </div>`;
+            }
+
+            stepsContainer.innerHTML += `<p><strong>Total moves: ${moves.length}</strong></p>`;
+            stepsContainer.innerHTML += `<p><strong>Move sequence: ${moves.join(' ')}</strong></p>`;
+
+            if (tempCube.isSolved()) {
+                stepsContainer.innerHTML += '<p style="color: green; font-weight: bold;">✓ Cube solved successfully!</p>';
+            } else {
+                stepsContainer.innerHTML += '<p style="color: orange; font-weight: bold;">⚠ Partial solution - cube may need additional moves</p>';
+            }
+        }
+
+        // Initialize with a solved cube
+        updateDisplay();
+    </script>
+</body>
+</html>
